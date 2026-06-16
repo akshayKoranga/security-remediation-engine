@@ -1,0 +1,21 @@
+{
+  "name": "security-remediation-engine",
+  "version": "0.1.0",
+  "description": "Internal V1 tool for remediating direct npm SCA vulnerabilities in Angular repositories.",
+  "main": "src/engine.js",
+  "scripts": {
+    "start": "node src/engine.js"
+  },
+  "keywords": [
+    "security",
+    "sca",
+    "remediation",
+    "angular"
+  ],
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "axios": "^1.7.9",
+    "dotenv": "^16.4.7"
+  }
+}
