@@ -10,14 +10,15 @@ It does this:
 
 - Fetch SCA findings from Cycode
 - Normalize findings into a small internal shape
-- Check whether the vulnerable npm package is a direct dependency
+- Filter findings by severity and package name
+- Check whether the vulnerable npm package is direct or indirect
 - Update direct dependencies with `npm install package@version`
+- Update indirect dependencies with npm `overrides`
 - Run `npm run build` in the target Angular repo
 - Print success or failure
 
 It does not do this yet:
 
-- Transitive dependency remediation
 - Rollback
 - Git branches, commits, or pull requests
 - CI/CD integration
@@ -56,6 +57,8 @@ CYCODE_API_KEY=xxxx
 CYCODE_BASE_URL=https://api.cycode.com
 CYCODE_FINDINGS_ENDPOINT=/findings
 TARGET_REPO=/absolute/path/to/angular-project
+REMEDIATE_SEVERITIES=critical,high
+REMEDIATE_PACKAGES=
 ```
 
 Run:
@@ -68,6 +71,24 @@ Or pass the target repo directly:
 
 ```bash
 node src/engine.js --repo /absolute/path/to/angular-app
+```
+
+Run only critical and high findings:
+
+```bash
+node src/engine.js --repo /absolute/path/to/angular-app --severity critical,high
+```
+
+Run only selected packages:
+
+```bash
+node src/engine.js --repo /absolute/path/to/angular-app --packages lodash,minimist
+```
+
+Run selected severities and packages together:
+
+```bash
+node src/engine.js --repo /absolute/path/to/angular-app --severity high,critical --packages lodash,minimist
 ```
 
 ## Internal Finding Shape
@@ -90,16 +111,58 @@ The parser normalizes Cycode findings to:
 - `src/config/config.js`: loads environment configuration
 - `src/api/cycode-client.js`: fetches raw Cycode findings
 - `src/parser/sca-parser.js`: keeps and normalizes SCA findings
-- `src/analyzer/dependency-analyzer.js`: checks direct npm dependencies
+- `src/analyzer/dependency-analyzer.js`: checks direct and indirect npm dependencies
 - `src/fixer/direct-fixer.js`: updates direct dependencies
+- `src/fixer/indirect-fixer.js`: adds npm overrides for indirect dependencies
 - `src/validator/angular-validator.js`: runs Angular build validation
 - `src/engine.js`: orchestrates the V1 flow
+
+## Direct vs Indirect Fixes
+
+Direct dependency example:
+
+```json
+{
+  "dependencies": {
+    "lodash": "4.17.10"
+  }
+}
+```
+
+If Cycode reports `lodash`, the tool runs:
+
+```bash
+npm install lodash@4.17.21
+```
+
+Indirect dependency example:
+
+```text
+your-app -> some-package -> vulnerable-package
+```
+
+If `vulnerable-package` is found in `package-lock.json` but not directly in `package.json`, the tool adds:
+
+```json
+{
+  "overrides": {
+    "vulnerable-package": "1.2.3"
+  }
+}
+```
+
+Then it runs:
+
+```bash
+npm install
+```
+
+This is npm's standard way to force a transitive dependency version.
 
 ## Future Direction
 
 Keep V1 small. Future versions can add:
 
-- V2: transitive dependency remediation with npm overrides
 - V3: git branch creation
 - V4: commit and pull request creation
 - V5: CI/CD integration
