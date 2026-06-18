@@ -53,9 +53,15 @@ npm install
 Create `.env`:
 
 ```env
-CYCODE_API_KEY=xxxx
-CYCODE_BASE_URL=https://api.cycode.com
-CYCODE_FINDINGS_ENDPOINT=/findings
+CYCODE_API_URL=api.cycode.com
+CYCODE_CLIENT_ID=xxxx
+CYCODE_CLIENT_SECRET=xxxx
+CYCODE_VIOLATIONS_ENDPOINT=/v4/violations
+CYCODE_RISK_SCORE_MIN=70
+CYCODE_RISK_SCORE_MAX=100
+CYCODE_CATEGORY=SCA
+CYCODE_BRANCHES=main
+CYCODE_REPOSITORY_IDS=
 TARGET_REPO=/absolute/path/to/angular-project
 REMEDIATE_SEVERITIES=critical,high
 REMEDIATE_PACKAGES=
@@ -71,6 +77,18 @@ Or pass the target repo directly:
 
 ```bash
 node src/engine.js --repo /absolute/path/to/angular-app
+```
+
+Start the API server:
+
+```bash
+npm run api
+```
+
+Health check:
+
+```bash
+curl http://localhost:3000/health
 ```
 
 Run only critical and high findings:
@@ -91,6 +109,129 @@ Run selected severities and packages together:
 node src/engine.js --repo /absolute/path/to/angular-app --severity high,critical --packages lodash,minimist
 ```
 
+Run only direct dependency fixes:
+
+```bash
+node src/engine.js --repo /absolute/path/to/angular-app --dependency-types direct
+```
+
+Preview from CLI without changing files:
+
+```bash
+node src/engine.js --repo /absolute/path/to/angular-app --dry-run
+```
+
+Pass Cycode violation API filters directly:
+
+```bash
+node src/engine.js \
+  --repo /absolute/path/to/angular-app \
+  --risk-score-min 70 \
+  --risk-score-max 100 \
+  --category SCA \
+  --branches main \
+  --repository-ids cycode-repo-name
+```
+
+## Cycode API Flow
+
+The tool first requests a token:
+
+```text
+POST https://{CYCODE_API_URL}/api/v1/auth/api-token
+```
+
+Request body:
+
+```json
+{
+  "clientId": "CYCODE_CLIENT_ID",
+  "secret": "CYCODE_CLIENT_SECRET"
+}
+```
+
+Then it fetches SCA violations:
+
+```text
+GET https://{CYCODE_API_URL}/v4/violations
+```
+
+Supported query params:
+
+- `risk_score_min`
+- `risk_score_max`
+- `category`
+- `branches`
+- `repository_ids`
+
+## Remediation API
+
+Use preview when you want to know what should be fixed before changing the target repo:
+
+```bash
+curl -X POST http://localhost:3000/remediations/preview \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repoPath": "/absolute/path/to/angular-app",
+    "category": "SCA",
+    "riskScoreMin": 70,
+    "riskScoreMax": 100,
+    "branches": "main",
+    "repositoryIds": "cycode-repo-name",
+    "severities": ["critical", "high"],
+    "dependencyTypes": ["direct", "indirect"]
+  }'
+```
+
+Preview response shows what the engine would fix:
+
+```json
+{
+  "mode": "preview",
+  "category": "SCA",
+  "summary": {
+    "total": 3,
+    "shouldFix": 2,
+    "skipped": 1
+  },
+  "items": [
+    {
+      "packageName": "lodash",
+      "fixedVersion": "4.17.21",
+      "severity": "high",
+      "category": "SCA",
+      "dependencyType": "direct",
+      "status": "should_fix"
+    }
+  ]
+}
+```
+
+Run remediation when you want the tool to update the target repo:
+
+```bash
+curl -X POST http://localhost:3000/remediations/run \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repoPath": "/absolute/path/to/angular-app",
+    "category": "SCA",
+    "riskScoreMin": 70,
+    "riskScoreMax": 100,
+    "branches": "main",
+    "repositoryIds": "cycode-repo-name",
+    "severities": ["critical", "high"],
+    "dependencyTypes": ["direct"]
+  }'
+```
+
+`category` is included now for future expansion. Only `SCA` can be remediated today. `SAST`, `Secrets`, `IaC`, and container categories should return as future unsupported categories until their fixers exist.
+
+`dependencyTypes` controls what kind of SCA dependency should be fixed:
+
+- `direct`: package exists in `dependencies` or `devDependencies`
+- `indirect`: package exists only through `package-lock.json` and is fixed using npm `overrides`
+- `["direct", "indirect"]`: allow both
+
 ## Internal Finding Shape
 
 The parser normalizes Cycode findings to:
@@ -109,12 +250,14 @@ The parser normalizes Cycode findings to:
 ## File Responsibilities
 
 - `src/config/config.js`: loads environment configuration
-- `src/api/cycode-client.js`: fetches raw Cycode findings
+- `src/api/cycode-client.js`: gets a Cycode token and fetches raw Cycode violations
 - `src/parser/sca-parser.js`: keeps and normalizes SCA findings
 - `src/analyzer/dependency-analyzer.js`: checks direct and indirect npm dependencies
 - `src/fixer/direct-fixer.js`: updates direct dependencies
 - `src/fixer/indirect-fixer.js`: adds npm overrides for indirect dependencies
 - `src/validator/angular-validator.js`: runs Angular build validation
+- `src/service/remediation-service.js`: creates preview plans and runs remediation
+- `src/server.js`: exposes the remediation API
 - `src/engine.js`: orchestrates the V1 flow
 
 ## Direct vs Indirect Fixes

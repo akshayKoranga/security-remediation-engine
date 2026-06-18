@@ -1,0 +1,43 @@
+const express = require('express');
+const config = require('./config/config');
+const remediationService = require('./service/remediation-service');
+
+const app = express();
+const port = process.env.PORT || 3000;
+
+app.use(express.json());
+
+app.get('/health', (req, res) => {
+  res.json({
+    status: 'ok'
+  });
+});
+
+app.post('/remediations/preview', async (req, res) => {
+  try {
+    const result = await remediationService.createPlan(req.body);
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      status: 'error',
+      message: error.message
+    });
+  }
+});
+
+app.post('/remediations/run', async (req, res) => {
+  try {
+    const result = await remediationService.runRemediation(req.body);
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      status: 'error',
+      message: error.message
+    });
+  }
+});
+
+app.listen(port, () => {
+  console.log(`Security remediation API listening on port ${port}`);
+  console.log(`Default category: ${config.cycode.category}`);
+});

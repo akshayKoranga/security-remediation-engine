@@ -4,7 +4,8 @@
   "description": "Internal V1 tool for remediating direct npm SCA vulnerabilities in Angular repositories.",
   "main": "src/engine.js",
   "scripts": {
-    "start": "node src/engine.js"
+    "start": "node src/engine.js",
+    "api": "node src/server.js"
   },
   "keywords": [
     "security",
@@ -16,6 +17,7 @@
   "private": true,
   "dependencies": {
     "axios": "^1.7.9",
-    "dotenv": "^16.4.7"
+    "dotenv": "^16.4.7",
+    "express": "^4.19.2"
   }
 }

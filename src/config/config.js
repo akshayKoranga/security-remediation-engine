@@ -3,11 +3,28 @@ require('dotenv').config({
   path: path.resolve(__dirname, '../../.env')
 });
 
+function getCycodeBaseUrl() {
+  const apiUrl = process.env.CYCODE_API_URL || process.env.CYCODE_BASE_URL || 'api.cycode.com';
+
+  if (apiUrl.startsWith('http://') || apiUrl.startsWith('https://')) {
+    return apiUrl;
+  }
+
+  return `https://${apiUrl}`;
+}
+
 module.exports = {
   cycode: {
-    apiKey: process.env.CYCODE_API_KEY,
-    baseUrl: process.env.CYCODE_BASE_URL || 'https://api.cycode.com',
-    findingsEndpoint: process.env.CYCODE_FINDINGS_ENDPOINT || '/findings'
+    clientId: process.env.CYCODE_CLIENT_ID,
+    clientSecret: process.env.CYCODE_CLIENT_SECRET,
+    baseUrl: getCycodeBaseUrl(),
+    authEndpoint: process.env.CYCODE_AUTH_ENDPOINT || '/api/v1/auth/api-token',
+    violationsEndpoint: process.env.CYCODE_VIOLATIONS_ENDPOINT || '/v4/violations',
+    riskScoreMin: process.env.CYCODE_RISK_SCORE_MIN,
+    riskScoreMax: process.env.CYCODE_RISK_SCORE_MAX,
+    category: process.env.CYCODE_CATEGORY || 'SCA',
+    branches: process.env.CYCODE_BRANCHES,
+    repositoryIds: process.env.CYCODE_REPOSITORY_IDS
   },
   targetRepo: process.env.TARGET_REPO,
   remediation: {
