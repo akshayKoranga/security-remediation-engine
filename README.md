@@ -53,7 +53,7 @@ npm install
 Create `.env`:
 
 ```env
-CYCODE_API_URL=api.cycode.com
+CYCODE_API_URL=api.eu.cycode.com
 CYCODE_CLIENT_ID=xxxx
 CYCODE_CLIENT_SECRET=xxxx
 CYCODE_VIOLATIONS_ENDPOINT=/v4/violations
@@ -61,7 +61,7 @@ CYCODE_RISK_SCORE_MIN=70
 CYCODE_RISK_SCORE_MAX=100
 CYCODE_CATEGORY=SCA
 CYCODE_BRANCHES=main
-CYCODE_REPOSITORY_IDS=
+CYCODE_REPOSITORY_IDS=R_kgDOQQ_VpA
 TARGET_REPO=/absolute/path/to/angular-project
 REMEDIATE_SEVERITIES=critical,high
 REMEDIATE_PACKAGES=
@@ -83,6 +83,18 @@ Start the API server:
 
 ```bash
 npm run api
+```
+
+Start the API server with auto-restart while developing:
+
+```bash
+npm run dev:api
+```
+
+Run the CLI with auto-restart while developing:
+
+```bash
+npm run dev:engine -- --repo /absolute/path/to/angular-app --dry-run
 ```
 
 Health check:
@@ -130,10 +142,32 @@ node src/engine.js \
   --risk-score-max 100 \
   --category SCA \
   --branches main \
-  --repository-ids cycode-repo-name
+  --repository-ids R_kgDOQQ_VpA
 ```
 
 ## Cycode API Flow
+
+Use the Cycode API host, not the Cycode web app host.
+
+For example, your browser may use:
+
+```text
+https://app.eu.cycode.com
+```
+
+But API calls should use the API domain from Cycode docs/admin settings, for example:
+
+```env
+CYCODE_API_URL=api.eu.cycode.com
+```
+
+For this tenant, the working API host is:
+
+```env
+CYCODE_API_URL=api.eu.cycode.com
+```
+
+Do not use `https://app.eu.cycode.com` as the API base. That is the browser app host, not the API host for these calls.
 
 The tool first requests a token:
 
@@ -177,7 +211,7 @@ curl -X POST http://localhost:3000/remediations/preview \
     "riskScoreMin": 70,
     "riskScoreMax": 100,
     "branches": "main",
-    "repositoryIds": "cycode-repo-name",
+    "repositoryIds": ""repo-id,
     "severities": ["critical", "high"],
     "dependencyTypes": ["direct", "indirect"]
   }'
@@ -218,7 +252,7 @@ curl -X POST http://localhost:3000/remediations/run \
     "riskScoreMin": 70,
     "riskScoreMax": 100,
     "branches": "main",
-    "repositoryIds": "cycode-repo-name",
+    "repositoryIds": "R_kgDOQQ_VpA",
     "severities": ["critical", "high"],
     "dependencyTypes": ["direct"]
   }'
@@ -246,6 +280,28 @@ The parser normalizes Cycode findings to:
   }
 ]
 ```
+
+For Cycode `/v4/violations`, the important SCA fields are read from:
+
+- Package name: `detection_details.alert.affected_package_name`
+- Installed version: `detection_details.alert.vulnerable_requirements`
+- Fixed version: `detection_details.alert.first_patched_version`
+- Dependency path: `detection_details.alert.dependency_paths` or `detection_details.dependency_paths`
+- Direct/indirect hint: `is_direct_dependency` or `detection_details.alert.is_direct_dependency`
+- Parent package suggestions: `detection_details.parent_fixing_version`
+
+Example from Cycode:
+
+```json
+{
+  "packageName": "protobufjs",
+  "installedVersion": "7.5.5",
+  "fixedVersion": "7.6.1",
+  "dependencyType": "indirect"
+}
+```
+
+For indirect dependencies, the engine uses the fixed package version from `first_patched_version` and applies it with npm `overrides`.
 
 ## File Responsibilities
 

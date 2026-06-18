@@ -9,30 +9,68 @@ function assertCycodeConfig() {
   if (!config.cycode.clientSecret) {
     throw new Error('CYCODE_CLIENT_SECRET is required.');
   }
+
+  if (config.cycode.clientId === 'xxxx' || config.cycode.clientSecret === 'xxxx') {
+    throw new Error('Cycode credentials still use placeholder values. Update CYCODE_CLIENT_ID and CYCODE_CLIENT_SECRET in .env.');
+  }
 }
 
 async function getToken() {
   assertCycodeConfig();
 
-  const response = await axios.post(
-    `${config.cycode.baseUrl}${config.cycode.authEndpoint}`,
-    {
-      clientId: config.cycode.clientId,
-      secret: config.cycode.clientSecret
-    },
-    {
-      headers: {
-        'Content-Type': 'application/json'
+  try {
+    const response = await axios.post(
+      `${config.cycode.baseUrl}${config.cycode.authEndpoint}`,
+      {
+        clientId: config.cycode.clientId,
+        secret: config.cycode.clientSecret
       },
-      timeout: 30000
-    }
-  );
+      {
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        timeout: 30000
+      }
+    );
 
-  if (!response.data || !response.data.token) {
-    throw new Error('Cycode auth response did not include a token.');
+    const token = extractToken(response.data);
+
+    if (!token) {
+      throw new Error(`Cycode auth response did not include a supported token field. Keys: ${Object.keys(response.data || {}).join(', ')}`);
+    }
+
+    return normalizeToken(token);
+  } catch (error) {
+    throw new Error(formatAxiosError(error, 'Cycode auth failed'));
+  }
+}
+
+function extractToken(data) {
+  if (!data) {
+    return undefined;
   }
 
-  return response.data.token;
+  return data.token ||
+    data.accessToken ||
+    data.access_token ||
+    data.jwt ||
+    (data.data && (data.data.token || data.data.accessToken || data.data.access_token || data.data.jwt));
+}
+
+function normalizeToken(token) {
+  return String(token).replace(/^Bearer\s+/i, '').trim();
+}
+
+function formatAxiosError(error, fallbackMessage) {
+  if (error.response) {
+    const responseData = typeof error.response.data === 'string'
+      ? error.response.data
+      : JSON.stringify(error.response.data);
+
+    return `${fallbackMessage}: HTTP ${error.response.status} ${responseData}`;
+  }
+
+  return `${fallbackMessage}: ${error.message}`;
 }
 
 function addQueryParam(params, name, value) {
@@ -67,14 +105,46 @@ async function getFindings(options) {
     timeout: 30000
   });
 
-  const response = await client.get(config.cycode.violationsEndpoint, {
-    params: buildViolationParams(options)
-  });
+  try {
+    const response = await client.get(config.cycode.violationsEndpoint, {
+      params: buildViolationParams(options)
+    });
 
-  return response.data;
+    return response.data;
+  } catch (error) {
+    throw new Error(formatAxiosError(error, 'Cycode violations fetch failed'));
+  }
+}
+
+async function checkAuth() {
+  const token = await getToken();
+
+  return {
+    status: 'ok',
+    baseUrl: config.cycode.baseUrl,
+    authEndpoint: config.cycode.authEndpoint,
+    tokenReceived: Boolean(token),
+    tokenLength: token.length,
+    tokenLooksLikeJwt: token.split('.').length === 3
+  };
+}
+
+function getConfigStatus() {
+  return {
+    baseUrl: config.cycode.baseUrl,
+    authEndpoint: config.cycode.authEndpoint,
+    violationsEndpoint: config.cycode.violationsEndpoint,
+    clientIdConfigured: Boolean(config.cycode.clientId),
+    clientSecretConfigured: Boolean(config.cycode.clientSecret),
+    clientIdLooksPlaceholder: config.cycode.clientId === 'xxxx',
+    clientSecretLooksPlaceholder: config.cycode.clientSecret === 'xxxx',
+    usingAppHost: config.cycode.baseUrl.includes('app.')
+  };
 }
 
 module.exports = {
   getToken,
-  getFindings
+  getFindings,
+  checkAuth,
+  getConfigStatus
 };

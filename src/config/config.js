@@ -4,7 +4,7 @@ require('dotenv').config({
 });
 
 function getCycodeBaseUrl() {
-  const apiUrl = process.env.CYCODE_API_URL || process.env.CYCODE_BASE_URL || 'api.cycode.com';
+  const apiUrl = process.env.CYCODE_API_URL || process.env.CYCODE_BASE_URL || 'api.eu.cycode.com';
 
   if (apiUrl.startsWith('http://') || apiUrl.startsWith('https://')) {
     return apiUrl;

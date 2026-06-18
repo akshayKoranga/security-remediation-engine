@@ -1,5 +1,6 @@
 const express = require('express');
 const config = require('./config/config');
+const cycode = require('./api/cycode-client');
 const remediationService = require('./service/remediation-service');
 
 const app = express();
@@ -11,6 +12,22 @@ app.get('/health', (req, res) => {
   res.json({
     status: 'ok'
   });
+});
+
+app.get('/cycode/auth-check', async (req, res) => {
+  try {
+    const result = await cycode.checkAuth();
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({
+      status: 'error',
+      message: error.message
+    });
+  }
+});
+
+app.get('/cycode/config-check', (req, res) => {
+  res.json(cycode.getConfigStatus());
 });
 
 app.post('/remediations/preview', async (req, res) => {
