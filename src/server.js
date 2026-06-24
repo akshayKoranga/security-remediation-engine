@@ -8,6 +8,19 @@ const port = process.env.PORT || 3000;
 
 app.use(express.json());
 
+// Middleware to validate Cycode token
+async function validateCycodeToken(req, res, next) {
+  try {
+    await cycode.getToken();
+    next();
+  } catch (error) {
+    res.status(401).json({
+      status: 'error',
+      message: 'Cycode token validation failed: ' + error.message
+    });
+  }
+}
+
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok'
@@ -30,7 +43,7 @@ app.get('/cycode/config-check', (req, res) => {
   res.json(cycode.getConfigStatus());
 });
 
-app.post('/remediations/preview', async (req, res) => {
+app.post('/remediations/preview', validateCycodeToken, async (req, res) => {
   try {
     const result = await remediationService.createPlan(req.body);
     res.json(result);
@@ -42,7 +55,7 @@ app.post('/remediations/preview', async (req, res) => {
   }
 });
 
-app.post('/remediations/run', async (req, res) => {
+app.post('/remediations/run', validateCycodeToken, async (req, res) => {
   try {
     const result = await remediationService.runRemediation(req.body);
     res.json(result);

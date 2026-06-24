@@ -24,7 +24,9 @@ module.exports = {
     riskScoreMax: process.env.CYCODE_RISK_SCORE_MAX,
     category: process.env.CYCODE_CATEGORY || 'SCA',
     branches: process.env.CYCODE_BRANCHES,
-    repositoryIds: process.env.CYCODE_REPOSITORY_IDS
+    repositoryIds: process.env.CYCODE_REPOSITORY_IDS,
+    pageSize: parseInt(process.env.CYCODE_PAGE_SIZE || '50', 10),
+    page: parseInt(process.env.CYCODE_PAGE || '1', 10)
   },
   targetRepo: process.env.TARGET_REPO,
   remediation: {

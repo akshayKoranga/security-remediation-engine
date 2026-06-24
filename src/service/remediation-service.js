@@ -42,12 +42,17 @@ function normalizeOptions(options) {
     severities: toList(input.severities || input.severity || config.remediation.severities),
     packages: toList(input.packages || config.remediation.packages),
     dependencyTypes: toList(input.dependencyTypes || input.dependencyType || 'direct,indirect'),
+    page: input.page || 1,
+    pageSize: input.pageSize || 50,
+    fetchAllPages: input.fetchAllPages === true,
     cycodeFilters: {
       riskScoreMin: input.riskScoreMin,
       riskScoreMax: input.riskScoreMax,
       category: input.category,
       branches: input.branches,
-      repositoryIds: input.repositoryIds
+      repositoryIds: input.repositoryIds,
+      page: input.page || 1,
+      pageSize: input.pageSize || 50
     }
   };
 }
@@ -107,6 +112,34 @@ function buildPlanItem(vulnerability, dependencyType, status, reason) {
   };
 }
 
+async function fetchAllFindings(cycodeFilters, options) {
+  const allFindings = [];
+  let currentPage = options.page || 1;
+  let hasMorePages = true;
+
+  while (hasMorePages) {
+    const filterWithPagination = {
+      ...cycodeFilters,
+      page: currentPage,
+      pageSize: options.pageSize || 50
+    };
+
+    const response = await cycode.getFindings(filterWithPagination);
+    const findings = response.findings || response;
+    const pagination = response.pagination || {};
+
+    allFindings.push(...findings);
+
+    if (!options.fetchAllPages || !pagination.hasNextPage) {
+      hasMorePages = false;
+    } else {
+      currentPage += 1;
+    }
+  }
+
+  return allFindings;
+}
+
 async function createPlan(options) {
   const normalized = normalizeOptions(options);
 
@@ -114,10 +147,56 @@ async function createPlan(options) {
     return {
       mode: 'preview',
       category: normalized.category,
-      repoPath: normalized.repoPath,
+      summary: {
+        total: 0
+      },
+      findings: [],
+      pagination: {
+        page: 1,
+        pageSize: normalized.pageSize,
+        hasNextPage: false
+      },
+      message: 'Only SCA remediation is implemented right now. Other categories are reserved for future support.'
+    };
+  }
+
+  // Fetch findings from Cycode API
+  const response = await fetchAllFindings(normalized.cycodeFilters, normalized);
+  
+  // Parse findings only - no analysis, no filtering, no planning
+  const parsedFindings = parser.parseFindings(response);
+
+  return {
+    mode: 'preview',
+    category: normalized.category,
+    summary: {
+      total: parsedFindings.length
+    },
+    findings: parsedFindings,
+    pagination: {
+      page: normalized.page,
+      pageSize: normalized.pageSize,
+      hasNextPage: normalized.fetchAllPages ? false : true,
+      fetchAllPages: normalized.fetchAllPages
+    },
+    message: 'Preview mode - findings parsed from Cycode API without any modifications.'
+  };
+}
+
+async function runRemediation(options) {
+  const normalized = normalizeOptions({
+    ...(options || {}),
+    dryRun: false
+  });
+
+  if (String(normalized.category).toUpperCase() !== 'SCA') {
+    return {
+      mode: 'run',
+      category: normalized.category,
       summary: {
         total: 0,
-        shouldFix: 0,
+        fixed: 0,
+        failed: 0,
         skipped: 0
       },
       items: [],
@@ -125,12 +204,14 @@ async function createPlan(options) {
     };
   }
 
-  const rawFindings = await cycode.getFindings(normalized.cycodeFilters);
+  // Fetch and parse findings
+  const rawFindings = await fetchAllFindings(normalized.cycodeFilters, normalized);
   const vulnerabilities = parser
     .parseFindings(rawFindings)
     .filter((vulnerability) => shouldSelectVulnerability(vulnerability, normalized));
 
-  const items = vulnerabilities.map((vulnerability) => {
+  // Analyze dependencies and build plan items for execution
+  const planItems = vulnerabilities.map((vulnerability) => {
     const dependencyType = analyzer.checkDependency(vulnerability.packageName, normalized.repoPath);
 
     if (dependencyType === 'unknown') {
@@ -141,37 +222,14 @@ async function createPlan(options) {
       return buildPlanItem(vulnerability, dependencyType, 'skipped', `Dependency type ${dependencyType} is not selected.`);
     }
 
-    return buildPlanItem(vulnerability, dependencyType, 'should_fix', `${dependencyType} dependency can be remediated.`);
+    return buildPlanItem(vulnerability, dependencyType, 'can_fix', `${dependencyType} dependency can be remediated.`);
   });
 
-  return {
-    mode: 'preview',
-    category: normalized.category,
-    repoPath: normalized.repoPath,
-    filters: {
-      severities: normalized.severities,
-      packages: normalized.packages,
-      dependencyTypes: normalized.dependencyTypes
-    },
-    summary: {
-      total: items.length,
-      shouldFix: items.filter((item) => item.status === 'should_fix').length,
-      skipped: items.filter((item) => item.status === 'skipped').length
-    },
-    items
-  };
-}
-
-async function runRemediation(options) {
-  const normalized = normalizeOptions({
-    ...(options || {}),
-    dryRun: false
-  });
-  const plan = await createPlan(normalized);
+  // Execute fixes
   const results = [];
 
-  for (const item of plan.items) {
-    if (item.status !== 'should_fix') {
+  for (const item of planItems) {
+    if (item.status !== 'can_fix') {
       results.push(item);
       continue;
     }
@@ -201,15 +259,15 @@ async function runRemediation(options) {
 
   return {
     mode: 'run',
-    category: plan.category,
-    repoPath: plan.repoPath,
+    category: normalized.category,
     summary: {
       total: results.length,
       fixed: results.filter((item) => item.status === 'fixed').length,
       failed: results.filter((item) => item.status === 'failed').length,
       skipped: results.filter((item) => item.status === 'skipped').length
     },
-    items: results
+    items: results,
+    message: 'Remediation run complete.'
   };
 }
 

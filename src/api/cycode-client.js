@@ -17,7 +17,6 @@ function assertCycodeConfig() {
 
 async function getToken() {
   assertCycodeConfig();
-
   try {
     const response = await axios.post(
       `${config.cycode.baseUrl}${config.cycode.authEndpoint}`,
@@ -34,7 +33,6 @@ async function getToken() {
     );
 
     const token = extractToken(response.data);
-
     if (!token) {
       throw new Error(`Cycode auth response did not include a supported token field. Keys: ${Object.keys(response.data || {}).join(', ')}`);
     }
@@ -88,13 +86,18 @@ function buildViolationParams(options) {
   addQueryParam(params, 'category', filters.category || config.cycode.category);
   addQueryParam(params, 'branches', filters.branches || config.cycode.branches);
   addQueryParam(params, 'repository_ids', filters.repositoryIds || config.cycode.repositoryIds);
+  
+  // Pagination parameters
+  const pageSize = filters.pageSize || config.cycode.pageSize || 50;
+  const page = filters.page || config.cycode.page || 1;
+  addQueryParam(params, 'page', page);
+  addQueryParam(params, 'page_size', pageSize);
 
   return params;
 }
 
 async function getFindings(options) {
   const token = await getToken();
-
   const client = axios.create({
     baseURL: config.cycode.baseUrl,
     headers: {
@@ -110,7 +113,15 @@ async function getFindings(options) {
       params: buildViolationParams(options)
     });
 
-    return response.data;
+    return {
+      findings: response.data.data || response.data,
+      pagination: {
+        page: response.data.page || 1,
+        pageSize: response.data.page_size || response.data.pageSize || 50,
+        total: response.data.total || 0,
+        hasNextPage: response.data.has_next_page || response.data.hasNextPage || false
+      }
+    };
   } catch (error) {
     throw new Error(formatAxiosError(error, 'Cycode violations fetch failed'));
   }
